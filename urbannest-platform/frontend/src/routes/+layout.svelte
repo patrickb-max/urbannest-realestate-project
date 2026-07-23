@@ -34,6 +34,12 @@
 <slot />
 
 <style>
+  :global(body) {
+    font-family: system-ui, -apple-system, sans-serif;
+    background-color: #f4f6f8;
+    margin: 0;
+    padding: 0;
+  }
   .navbar {
     display: flex;
     justify-content: space-between;

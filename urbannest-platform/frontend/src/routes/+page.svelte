@@ -1,176 +1,176 @@
 <script>
-  let isLogin = true; // Toggle between Login and Register views
-  let name = '';
-  let email = '';
-  let password = '';
-  let role = 'buyer';
-  let message = '';
+  import { onMount } from 'svelte';
+
+  let properties = [];
+  let loading = true;
   let error = '';
 
-  async function handleSubmit() {
-    message = '';
-    error = '';
+  // Form states for inquiry modal/submission
+  let selectedPropertyId = null;
+  let buyerName = '';
+  let buyerEmail = '';
+  let message = '';
+  let inquirySuccess = '';
 
-    const endpoint = isLogin 
-      ? 'http://localhost:4001/api/users/login' 
-      : 'http://localhost:4001/api/users/register';
+  // Helper to dynamically handle Codespaces ports vs local dev
+  function getServiceUrl(port) {
+    if (typeof window === 'undefined') return `http://localhost:${port}`;
+    const origin = window.location.origin;
+    if (origin.includes('.app.github.dev')) {
+      return origin.replace(/-[0-9]+\.app\.github\.dev/, `-${port}.app.github.dev`);
+    }
+    return `http://localhost:${port}`;
+  }
 
-    const payload = isLogin 
-      ? { email, password } 
-      : { name, email, password, role };
-
+  // Fetch properties from Property Service (Port 4002)
+  async function fetchProperties() {
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
+      const res = await fetch(`${getServiceUrl(4002)}/api/properties`);
       const data = await res.json();
-
       if (data.success) {
-        if (isLogin) {
-          // Store JWT token in localStorage
-          localStorage.setItem('token', data.token);
-          localStorage.setItem('user', JSON.stringify(data.user));
-          message = `Logged in successfully! Welcome, ${data.user.name}.`;
-          setTimeout(() => {
-            window.location.href = '/'; // Redirect to home page
-          }, 1500);
-        } else {
-          message = 'Account created successfully! Switching to login...';
-          setTimeout(() => {
-            isLogin = true;
-            message = '';
-          }, 1500);
-        }
+        properties = data.data;
       } else {
-        error = data.message || 'Action failed';
+        error = 'Failed to load properties';
       }
     } catch (err) {
-      error = 'Could not connect to User Auth Service (Port 4001)';
+      error = 'Could not connect to Property Service (Port 4002)';
+    } finally {
+      loading = false;
     }
   }
+
+  // Submit inquiry to Inquiry Service (Port 4003)
+  async function submitInquiry(propertyId) {
+    inquirySuccess = '';
+    try {
+      const res = await fetch(`${getServiceUrl(4003)}/api/inquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyId, buyerName, buyerEmail, message })
+      });
+      const data = await res.json();
+      if (data.success) {
+        inquirySuccess = 'Inquiry sent successfully to the agent! 🚀';
+        buyerName = '';
+        buyerEmail = '';
+        message = '';
+        selectedPropertyId = null;
+      } else {
+        alert(data.message || 'Failed to submit inquiry');
+      }
+    } catch (err) {
+      alert('Error connecting to Inquiry Service');
+    }
+  }
+
+  onMount(() => {
+    fetchProperties();
+  });
 </script>
 
-<div class="auth-container">
-  <div class="auth-card">
-    <h2>{isLogin ? '🔑 Login to UrbanNest' : '📝 Register New Account'}</h2>
+<main class="container">
+  <header>
+    <h1>🏡 UrbanNest Real Estate</h1>
+    <p>Find your dream home or get in touch with our top agents</p>
+  </header>
 
-    {#if message}
-      <div class="alert success">{message}</div>
-    {/if}
+  {#if inquirySuccess}
+    <div class="alert success">{inquirySuccess}</div>
+  {/if}
 
-    {#if error}
-      <div class="alert error">{error}</div>
-    {/if}
+  {#if loading}
+    <p>Loading properties...</p>
+  {:else if error}
+    <div class="alert error">{error}</div>
+  {:else if properties.length === 0}
+    <p>No property listings found yet. Add some via the Property API!</p>
+  {:else}
+    <div class="grid">
+      {#each properties as property}
+        <div class="card">
+          <h2>{property.title}</h2>
+          <p class="price">${property.price.toLocaleString()}</p>
+          <p class="location">📍 {property.location}</p>
+          <p class="desc">{property.description || 'Spacious real estate opportunity.'}</p>
+          
+          <button on:click={() => selectedPropertyId = property._id}>
+            📩 Contact Agent
+          </button>
 
-    <form on:submit|preventDefault={handleSubmit}>
-      {#if !isLogin}
-        <div class="form-group">
-          <label for="name">Full Name</label>
-          <input type="text" id="name" bind:value={name} placeholder="Jane Doe" required />
+          {#if selectedPropertyId === property._id}
+            <div class="inquiry-form">
+              <h3>Send Inquiry</h3>
+              <input type="text" bind:value={buyerName} placeholder="Your Name" required />
+              <input type="email" bind:value={buyerEmail} placeholder="Your Email" required />
+              <textarea bind:value={message} placeholder="I am interested in this property..." required></textarea>
+              <div class="form-actions">
+                <button on:click={() => submitInquiry(property._id)}>Send</button>
+                <button class="cancel" on:click={() => selectedPropertyId = null}>Cancel</button>
+              </div>
+            </div>
+          {/if}
         </div>
-
-        <div class="form-group">
-          <label for="role">Account Type</label>
-          <select id="role" bind:value={role}>
-            <option value="buyer">Buyer</option>
-            <option value="agent">Real Estate Agent</option>
-          </select>
-        </div>
-      {/if}
-
-      <div class="form-group">
-        <label for="email">Email Address</label>
-        <input type="email" id="email" bind:value={email} placeholder="jane@example.com" required />
-      </div>
-
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input type="password" id="password" bind:value={password} placeholder="••••••••" required />
-      </div>
-
-      <button type="submit" class="btn-primary">
-        {isLogin ? 'Login' : 'Create Account'}
-      </button>
-    </form>
-
-    <div class="toggle">
-      {#if isLogin}
-        <p>Don't have an account? <button class="btn-link" on:click={() => isLogin = false}>Register</button></p>
-      {:else}
-        <p>Already have an account? <button class="btn-link" on:click={() => isLogin = true}>Login</button></p>
-      {/if}
+      {/each}
     </div>
-  </div>
-</div>
+  {/if}
+</main>
 
 <style>
-  .auth-container {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 80vh;
-    padding: 1rem;
-  }
-  .auth-card {
-    background: white;
+  .container {
+    max-width: 1000px;
+    margin: 0 auto;
     padding: 2rem;
-    border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    width: 100%;
-    max-width: 400px;
   }
-  h2 {
-    margin-top: 0;
+  header {
     text-align: center;
+    margin-bottom: 2rem;
   }
-  .form-group {
-    margin-bottom: 1rem;
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.5rem;
   }
-  label {
-    display: block;
-    margin-bottom: 0.25rem;
+  .card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 8px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+  }
+  .price {
+    font-size: 1.25rem;
+    font-weight: bold;
+    color: #2b8a3e;
+  }
+  button {
+    background-color: #2563eb;
+    color: white;
+    border: none;
+    padding: 0.5rem 1rem;
+    border-radius: 4px;
+    cursor: pointer;
     font-weight: 500;
   }
-  input, select {
+  button:hover { background-color: #1d4ed8; }
+  .cancel { background-color: #6b7280; }
+  .cancel:hover { background-color: #4b5563; }
+  .inquiry-form {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #eee;
+  }
+  input, textarea {
     width: 100%;
+    margin-bottom: 0.5rem;
     padding: 0.5rem;
     box-sizing: border-box;
     border: 1px solid #ccc;
     border-radius: 4px;
   }
-  .btn-primary {
-    width: 100%;
-    background-color: #2563eb;
-    color: white;
-    border: none;
-    padding: 0.75rem;
-    border-radius: 4px;
-    font-weight: bold;
-    cursor: pointer;
-  }
-  .btn-primary:hover {
-    background-color: #1d4ed8;
-  }
-  .toggle {
-    text-align: center;
-    margin-top: 1rem;
-  }
-  .btn-link {
-    background: none;
-    border: none;
-    color: #2563eb;
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 0;
-  }
+  .form-actions { display: flex; gap: 0.5rem; }
   .alert {
-    padding: 0.75rem;
+    padding: 1rem;
     border-radius: 4px;
     margin-bottom: 1rem;
-    font-size: 0.9rem;
   }
   .success { background-color: #dcfce7; color: #166534; }
   .error { background-color: #fee2e2; color: #991b1b; }

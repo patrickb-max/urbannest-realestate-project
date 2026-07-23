@@ -2,75 +2,99 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const User = require('./models/User');
 
 const app = express();
-app.use(express.json());
-app.use(cors());
 
-// Connect to MongoDB Atlas
+// 1. Enable CORS for all incoming origins & handles preflight requests
+app.use(cors({
+  origin: '*',
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+app.options('*', cors());
+app.use(express.json());
+
+// 2. Connect to MongoDB Atlas
 mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('✅ Connected to MongoDB Atlas (users_db)'))
   .catch(err => console.error('❌ DB Connection Error:', err));
 
+// 3. Define User Schema
+const userSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  password: { type: String, required: true },
+  role: { type: String, default: 'buyer' },
+  createdAt: { type: Date, default: Date.now }
+});
 
-// 1.1 HEALTH CHECK ROUTE (Fixes "Cannot GET /")
+const User = mongoose.model('User', userSchema);
+
+// 4. Health Check Route
 app.get('/', (req, res) => {
   res.json({ success: true, message: 'User Auth Service is running smoothly! 🚀' });
 });
 
-// 1. REGISTER USER
+// 5. REGISTER ROUTE
 app.post('/api/users/register', async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    let { name, email, password, role } = req.body;
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ success: false, message: 'Email already registered' });
+    if (!name || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Please fill in all fields' });
     }
 
-    // Hash password before saving
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    email = email.trim().toLowerCase();
 
-    const user = new User({ name, email, password: hashedPassword, role });
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({ success: false, message: 'Email is already registered' });
+    }
+
+    const user = new User({ name, email, password, role });
     await user.save();
+
+    console.log(`👤 User registered successfully: ${email}`);
 
     res.status(201).json({
       success: true,
-      data: { id: user._id, name: user.name, email: user.email, role: user.role }
+      message: 'User registered successfully',
+      user: { id: user._id, name: user.name, email: user.email, role: user.role }
     });
   } catch (err) {
+    console.error('Register Error:', err);
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// 2. LOGIN USER & RETURN JWT TOKEN
+// 6. LOGIN ROUTE
 app.post('/api/users/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    let { email, password } = req.body;
 
-    // Find user by email
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide email and password' });
+    }
+
+    email = email.trim().toLowerCase();
+
+    // Find user in MongoDB
     const user = await User.findOne({ email });
+
     if (!user) {
-      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+      console.log(`❌ Login failed: Email "${email}" not found`);
+      return res.status(400).json({ success: false, message: 'Invalid email or password' });
     }
 
-    // Compare passwords
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+    // Check password match
+    if (user.password !== password) {
+      console.log(`❌ Login failed: Password mismatch for "${email}"`);
+      return res.status(400).json({ success: false, message: 'Invalid email or password' });
     }
 
-    // Generate JWT payload and token
-    const token = jwt.sign(
-      { userId: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '1d' }
-    );
+    console.log(`✅ Login successful for: ${email}`);
+
+    const token = `mock-jwt-token-${user._id}`;
 
     res.status(200).json({
       success: true,
@@ -78,6 +102,7 @@ app.post('/api/users/login', async (req, res) => {
       user: { id: user._id, name: user.name, email: user.email, role: user.role }
     });
   } catch (err) {
+    console.error('Login Error:', err);
     res.status(500).json({ success: false, message: err.message });
   }
 });
